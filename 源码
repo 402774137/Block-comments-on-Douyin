@@ -1,0 +1,96 @@
+// ==UserScript==
+// @name            抖音评论过滤
+// @name:en         Tiktok Comment Filter
+// @namespace       net.coolkk.tiktokcommentfilter
+// @description     自定义过滤抖音的评论（独立日志开关菜单）
+// @description:en  Customized filtering of Tiktok comments
+// @version         1.0.5
+// @author          cluade
+// @icon            https://lf1-cdn-tos.bytegoofy.com/goofy/ies/douyin_web/public/favicon.ico
+// @match           *://*.douyin.com/*
+// @grant           GM.setValue
+// @grant           GM.getValue
+// @grant           GM.registerMenuCommand
+// @run-at          document-idle
+// ==/UserScript==
+
+(function () {
+    "use strict";
+
+    const STORAGE_KEY_WORDS = "config_character";
+    const STORAGE_KEY_LOG = "config_log_enable";
+    let filterWords = [];
+    let logEnable = true;
+    const processed = new WeakSet();
+    let scanTimer = null;
+
+    async function loadConfig() {
+        const rawWords = await GM.getValue(STORAGE_KEY_WORDS, "");
+        filterWords = rawWords.split(",")
+            .map(w => w.trim())
+            .filter(Boolean);
+        logEnable = await GM.getValue(STORAGE_KEY_LOG, true);
+
+        if (logEnable) {
+            console.log("[抖音评论过滤] 过滤词列表：", filterWords);
+            console.log("[抖音评论过滤] 日志状态：", logEnable ? "开启" : "关闭");
+        }
+    }
+
+    async function openWordSetting() {
+        const oldVal = await GM.getValue(STORAGE_KEY_WORDS, "");
+        const newVal = prompt("请输入需要过滤的字符（英文逗号分隔）：", oldVal);
+        if (newVal === null) return;
+        await GM.setValue(STORAGE_KEY_WORDS, newVal);
+        await loadConfig();
+        scanComments();
+    }
+
+    async function toggleLog() {
+        logEnable = !logEnable;
+        await GM.setValue(STORAGE_KEY_LOG, logEnable);
+        await loadConfig();
+        if (logEnable) {
+            console.log("[抖音评论过滤] 日志已开启");
+        }
+    }
+
+    function filterCommentItem(el) {
+        if (processed.has(el)) return;
+        const text = el.textContent || "";
+        const hitWord = filterWords.find(word => text.includes(word));
+        if (hitWord) {
+            if (logEnable) {
+                console.log("[抖音评论过滤] 命中 | 关键词：", hitWord, " | 评论内容：", text.trim(), " | 元素：", el);
+            }
+            el.remove();
+        } else {
+            processed.add(el);
+        }
+    }
+
+    function scanComments() {
+        document.querySelectorAll('[data-e2e="comment-item"]').forEach(filterCommentItem);
+    }
+
+    function startObserver() {
+        const observer = new MutationObserver(() => {
+            clearTimeout(scanTimer);
+            scanTimer = setTimeout(scanComments, 120);
+        });
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true
+        });
+    }
+
+    GM.registerMenuCommand("设置过滤关键词", openWordSetting);
+    GM.registerMenuCommand("切换日志开关", toggleLog);
+
+    (async function bootstrap() {
+        await loadConfig();
+        scanComments();
+        startObserver();
+        if (logEnable) console.log("[抖音评论过滤] 脚本启动完成");
+    })();
+})();
